@@ -23,6 +23,7 @@ import {
   GITHUB_DOWNLOAD_BASE, PLATFORMS, artifactName, assertSha256, assertVersion, checksumFor, download, fetchText, hostPlatform, platform,
   releaseSources, sha256File,
 } from '../packages/console/src/artifacts.mjs';
+import { stageBench } from './release/bench.mjs';
 import { installDwsCliBinary } from './release/dws.mjs';
 import { installLarkCliBinary } from './release/lark-cli.mjs';
 import { installRipgrepBinary } from './release/ripgrep.mjs';
@@ -80,6 +81,7 @@ function stageApp(ref, stage) {
   fs.rmSync(archive);
   say('installing production dependencies ...');
   execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: stage, stdio: ['ignore', 'ignore', 'inherit'] });
+  stageBench(stage);
 }
 
 async function nodeBinary(version, platformId, cache) {

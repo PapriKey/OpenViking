@@ -30,6 +30,7 @@ const commands = () => {
       ['status', '', t('查看各进程状态：pid、启动时间、重启次数；没起来的说明原因', 'Show each process: pid, start time, restarts, and why one is not serving')],
       ['usage', t('[实例] [--json]', '[instance] [--json]'), t('查看实例本次启动的 Token 用量', 'Show token usage since an instance started')],
       ['logs', t('[实例]', '[instance]'), t('查看日志', 'Show the logs')],
+      ['bench', '[command ...]', t('打开本机评测页面，或用 --help 查看评测命令', 'Open local evaluations, or use --help for Bench commands')],
       ['console auth', '[--key|--host|--show|--off]', t('给控制台设 API key，让别的机器不用 SSH 也能打开；--off 关掉',
         'Give the console an API key so other machines can open it without SSH; --off turns it off')],
     ]],
@@ -101,6 +102,10 @@ async function main([command, ...args], lang) {
       } finally {
         prompter.close();
       }
+    }
+    case 'bench': {
+      const { benchCommand } = await import('../../../benchmark/ovsa-bench.mjs');
+      return benchCommand(args, 'ovsa bench');
     }
     case 'console': {
       if (args[0] !== 'auth') break;

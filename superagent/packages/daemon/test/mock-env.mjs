@@ -195,6 +195,7 @@ function fakeLarkSource(dir) {
 
 // Fake codex app-server: newline JSON-RPC over stdio. Appends every turn input
 // to INPUT_LOG and its own argv to SPAWN_LOG; turn outcome is fixed per env:
+// 'controlled' (env.completeTurn lets the driver finish a turn after tool calls) |
 // 'complete' | 'fail' (with FAIL_BLOB) | 'ack-only' | 'silent' (calls
 // stay_silent on the newest event= of the turn input over the daemon's agent
 // tool socket, as a real runtime's MCP adapter would, then completes) |
@@ -305,7 +306,15 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
         if (BEHAVIOR === 'compact' && turnSeq === 2) {
           send({ method: 'item/completed', params: { turnId, item: { type: 'contextCompaction', id: 'compact-1' } } });
         }
-        if (BEHAVIOR === 'complete') {
+        if (BEHAVIOR === 'controlled') {
+          const release = INPUT_LOG + '.finish';
+          const timer = setInterval(() => {
+            if (!fs.existsSync(release)) return;
+            clearInterval(timer);
+            fs.unlinkSync(release);
+            complete(turnId);
+          }, 20);
+        } else if (BEHAVIOR === 'complete') {
           send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
         } else if (BEHAVIOR === 'silent' || BEHAVIOR === 'reject-second' || BEHAVIOR === 'compact' || BEHAVIOR === 'reply') {
           const { decision, target } = inputs(text).at(-1) ?? {};
@@ -514,6 +523,15 @@ export async function startMockEnv({
     dir,
     config,
     daemon,
+
+    async completeTurn() {
+      if (codex.behavior !== 'controlled') throw new Error('requires a controlled turn');
+      const release = path.join(dir, 'codex-input.log.finish');
+      // A still-open report can start a new turn immediately.
+      const completed = this.activities('agent.turn_completed').length;
+      fs.writeFileSync(release, '');
+      await this.waitFor(() => this.activities('agent.turn_completed').length > completed);
+    },
 
     // Push one raw Lark event into the live subscription.
     receive(event) {

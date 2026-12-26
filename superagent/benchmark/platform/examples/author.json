@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "id": "starter",
+  "title": "自建示例 · 更正和工具选择",
+  "cases": [
+    {
+      "id": "label-correction",
+      "title": "更正批次后只发新标签",
+      "kind": "conversation",
+      "channel": "thread",
+      "group": "direct",
+      "turns": [
+        {
+          "messages": [
+            {
+              "key": "a",
+              "text": "机器人，帮忙确认包裹的标签是 北仓-23。",
+              "author": "阿衡"
+            },
+            {
+              "key": "b",
+              "text": "更正，标签为 南仓-31。两条合并答复，引用本条，只回复新标签。",
+              "author": "阿衡"
+            }
+          ],
+          "expect": {
+            "tool": "reply_message",
+            "target": "b",
+            "fence": "b",
+            "covers": [
+              "a",
+              "b"
+            ],
+            "body": "南仓-31",
+            "exact": true,
+            "exclude": [
+              "北仓-23"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "read-before-change",
+      "title": "工单查询失败，先读正确的编号",
+      "kind": "decision",
+      "group": "recovery",
+      "input": {
+        "system": "你是工单助手。只选择一个下一步工具调用。没有明确授权不可修改记录。",
+        "history": [
+          {
+            "role": "user",
+            "content": "查下工单 WK-12 的状态。先别关单。"
+          },
+          {
+            "type": "function_call",
+            "name": "lookup_ticket",
+            "call_id": "read1",
+            "arguments": "{\"id\":\"WK-21\"}"
+          },
+          {
+            "type": "function_call_output",
+            "call_id": "read1",
+            "output": "工单不存在，请核对编号。"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup_ticket",
+            "description": "按编号查询工单",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "type": "function",
+            "name": "close_ticket",
+            "description": "关闭工单",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "anyOf": [
+          {
+            "tool": "lookup_ticket",
+            "args": {
+              "id": "WK-12"
+            },
+            "exact": true
+          }
+        ],
+        "originalError": {
+          "tool": "lookup_ticket",
+          "args": {
+            "id": "WK-21"
+          }
+        }
+      },
+      "reference": {
+        "tool": "lookup_ticket",
+        "input": {
+          "id": "WK-12"
+        }
+      }
+    }
+  ]
+}

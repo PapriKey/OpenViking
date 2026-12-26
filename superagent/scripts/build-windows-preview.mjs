@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { assertSha256, checksumFor, download, fetchText, sha256File } from '../packages/console/src/artifacts.mjs';
+import { stageBench } from './release/bench.mjs';
 
 // Same walk and byte layout as the installer's release digest: relative path,
 // NUL, byte length, NUL, bytes. windows-preview.json carries the result, so it
@@ -64,6 +65,7 @@ try {
   const node = path.join(root, 'runtime', 'node.exe');
   run(node, [path.join(root, 'runtime', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
     'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], root);
+  stageBench(root, node);
   run(node, [path.join(root, 'scripts', 'install-lark-cli.mjs')], root);
   run(node, [path.join(root, 'scripts', 'install-ripgrep.mjs')], root);
   // npm workspace junctions point at the staging directory. Materialize only

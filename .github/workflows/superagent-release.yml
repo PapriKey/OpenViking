@@ -91,7 +91,9 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: superagent/package-lock.json
+          cache-dependency-path: |
+            superagent/package-lock.json
+            superagent/benchmark/platform/web/package-lock.json
 
       - name: Validate release tag
         if: github.event_name == 'push'
@@ -104,6 +106,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm test
+      - name: Test OVSA Bench without model requests
+        run: node --test benchmark/platform/*.test.mjs benchmark/message-decision-e2e/router.test.mjs
+      - name: Check Bench source startup and desktop UI
+        if: github.event_name == 'pull_request'
+        run: |
+          node --test benchmark/platform/web/serve.test.mjs
+          CHROME_PATH="$(command -v google-chrome)" node --test benchmark/platform/web/desktop.test.mjs
 
       - name: Build release archives
         if: github.event_name != 'pull_request'
@@ -135,6 +144,10 @@ jobs:
           cd "$RUNNER_TEMP/smoke/$NAME"
           node/bin/node packages/daemon/scripts/check-pi.mjs
           node/bin/node packages/cli/bin/ov-superagent.mjs --version
+          node/bin/node --test benchmark/platform/web/serve.test.mjs
+          export OVSA_BENCH_HOME="$RUNNER_TEMP/bench-smoke"
+          node/bin/node packages/cli/bin/ov-superagent.mjs bench add benchmark/platform/examples/author.json --json
+          node/bin/node packages/cli/bin/ov-superagent.mjs bench check starter --target "$GITHUB_WORKSPACE" --wait --json
 
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
@@ -422,6 +435,8 @@ jobs:
           $node = Join-Path $destination 'runtime/node.exe'
           Push-Location $destination
           try {
+            & $node --test benchmark/platform/web/serve.test.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled OVSA Bench failed to start' }
             & $node --test packages/daemon/test/windows-process.test.mjs packages/daemon/test/windows-action-api.test.mjs packages/console/test/windows-artifacts.test.mjs packages/console/test/windows-installer.test.mjs packages/console/test/windows-upgrade.test.mjs
             if ($LASTEXITCODE -ne 0) { throw 'Windows regression tests failed' }
           } finally { Pop-Location }
