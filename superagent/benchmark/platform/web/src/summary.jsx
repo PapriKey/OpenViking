@@ -95,7 +95,7 @@ function Distribution({ counts, dual, base }) {
       {groups.map(([key, n]) => <i key={key} className={key} style={{ flex: n }}/>)}
     </div>
     <div className="distribution-links">{groups.map(([key, n]) =>
-      <a key={key} href={base + '?filter=' + key} className={key}>
+      <a key={key} href={base + (base.includes('?') ? '&' : '?') + 'filter=' + key} className={key}>
         <i/>{dual ? changeLabels[key] : label(key)}<strong>{count(n)}</strong><ChevronRight size={13}/>
       </a>)}</div>
   </div>;

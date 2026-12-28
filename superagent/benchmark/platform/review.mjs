@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { digest } from './dataset.mjs';
 import { compare, resultFor, totals } from './metrics.mjs';
+import { filterRuns } from './tags.mjs';
 import { runWithCosts, mkdir, read, runDir, validId, write } from './storage.mjs';
 
 // Use the frozen set, never the currently installed one. Keep the index small
@@ -72,9 +73,12 @@ function exportCase(run, item, number, out, base) {
 export function exportReview(home, ids, options, base) {
   if (!ids.length || ids.length > 2 || ids[0] === ids[1]) throw new Error('Specify one run or two different runs');
   const selected = options.case === undefined ? null : new Set(options.case.split(','));
-  const runs = ids.map(id => select(home, id, selected));
+  const pool = ids.map(id => select(home, id, selected));
+  if (selected && new Set(pool.flatMap(run => [...run.byId.keys()])).size !== selected.size) {
+    throw new Error('Unknown case in the selected runs');
+  }
+  const runs = filterRuns(pool, options);
   const caseIds = new Set(runs.flatMap(run => run.cases.map(c => c.id)));
-  if (selected && caseIds.size !== selected.size) throw new Error('Unknown case in the selected runs');
   const comparison = runs.length === 2 ? compare(...runs) : undefined;
   const { rows, ...paired } = comparison ?? {};
   const changes = new Map(rows?.map(row => [row.id, row.change]));
@@ -92,6 +96,7 @@ export function exportReview(home, ids, options, base) {
       const observation = exportCase(run, item, number, out, base);
       observations.push(observation);
       results.push({ runId: run.id, pair_id: item.pair_id, ...resultFor(item, run.repeat),
+        tags: item.tags, tagsFromSet: item.tagsFromSet,
         gaps: observation.trials.filter(t => t.gaps.length).length });
     }
     write(path.join(out, file), { id, runs: observations });

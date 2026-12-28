@@ -48,7 +48,6 @@ export function loadBuiltins(root) {
   const sets = new Map();
   if (!fs.existsSync(root)) return sets;
   const entries = fs.readdirSync(root, { withFileTypes: true });
-  entries.sort((a, b) => Number(b.name === 'router-default') - Number(a.name === 'router-default'));
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
     const dir = path.join(root, entry.name);
@@ -56,7 +55,7 @@ export function loadBuiltins(root) {
     if (set.id !== entry.name) throw new Error(dir + ': manifest id must match the directory name');
     sets.set(set.id, set);
   }
-  return sets;
+  return new Map([...sets].sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id)));
 }
 
 export const builtins = loadBuiltins(fileURLToPath(new URL('../datasets/', import.meta.url)));

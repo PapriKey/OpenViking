@@ -40,8 +40,9 @@ export function Choice({ options, value, onChange, name, plain = false, full = f
 }
 export function CasePicker({ cases, ids, onChange }) {
   const titles = new Map(cases.map((c) => [c.id, c.title]));
+  const search = new Map(cases.map(c => [c.id, [c.title, c.id, ...Object.values(c.tags ?? {}).flat()].join(' ')]));
   return <Combobox multiple items={cases.map((c) => c.id)} value={ids}
-    itemToStringLabel={(id) => titles.get(id) + ' ' + id} onValueChange={onChange}>
+    itemToStringLabel={(id) => search.get(id) ?? id} onValueChange={onChange}>
     <ComboboxInput aria-label="选择题目" placeholder={ids.length ? '添加其他题目' : '默认全部，可搜索并多选'}/>
     {!!ids.length && <div className="flex max-h-32 flex-wrap gap-1 overflow-auto">
       {ids.map((id) => <Action variant="secondary" size="xs" key={id} onClick={() => onChange(ids.filter((x) => x !== id))}>

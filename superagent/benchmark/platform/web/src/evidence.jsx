@@ -8,6 +8,8 @@ import { ArrowLeft, ArrowRight, CircleCheck, CircleX, FileText, MessageSquareTex
 import { Badge, Copy, Json, Launch, Loading, ReviewCopy, RunAction, active, isCheck, label, useData, version, setQuery, replaceHash } from './shared.jsx';
 import { requestCost, stepsOf, summarizeCosts } from '../../usage.mjs';
 import { compare } from '../../metrics.mjs';
+import { caseUnion } from '../../tags.mjs';
+import { CaseTags, tagView } from './tags.jsx';
 import { Usage, duration, tokens } from './usage.jsx';
 
 const tools = {
@@ -253,7 +255,8 @@ export default function Evidence({ route, a, b, id, sets, closeLink, launch, has
     ? compare({ ...x, cases: [primary] }, { ...y, cases: [other] }) : null;
   const alt = useData(different && 'runs/' + b + '/cases/' + id + '/1');
   const spec = dataset ? primary : data?.spec;
-  const all = [...new Set([...(x?.cases ?? []), ...(y?.cases ?? [])].map((c) => c.id))];
+  const view = tagView(caseUnion([x, y].filter(Boolean)), hash);
+  const all = [...(view.ids ?? view.numbers.keys())];
   const index = all.indexOf(id);
   const pairId = (primary ?? other)?.pair_id;
   const sibling = pairId && (primary ? x : y).cases.find(c => c.id !== id && c.pair_id === pairId);
@@ -275,13 +278,14 @@ export default function Evidence({ route, a, b, id, sets, closeLink, launch, has
     actions={<div className="row"><Button small aria-label="上一题" disabled={index <= 0} icon={<ArrowLeft size={15}/>} onClick={() => goTo(all[index - 1])}/>
       <Button small aria-label="下一题" disabled={index + 1 >= all.length} icon={<ArrowRight size={15}/>} onClick={() => goTo(all[index + 1])}/></div>}>
     {!spec || (dual && !y) ? <Loading error={e1 || e2 || error || (x && !primary && (!dual || (y && !other)) ? '题目不存在' : null)}/> : <>
-      <div className="section-header case-tags"><div className="row"><Badge color="blue">第 {index + 1} 题</Badge>
-        {label(spec.kind)} · {label(spec.group)} · {label(spec.split)} · {label(spec.source.type)}</div>
+      <div className="section-header case-tags"><div className="row"><Badge color="blue">第 {view.numbers.get(id)} 题</Badge>
+        {label(spec.kind)} · {!Object.keys((primary ?? other)?.tags ?? {}).length && spec.group + ' · '}{label(spec.split)} · {label(spec.source.type)}</div>
         <div className="row"><Copy value={location.href} label="复制链接"/>
           {!dataset && <ReviewCopy run={x} other={dual ? y : undefined} caseId={spec.id}/>}
           {dataset ? <Launch small open={() => launch({ set: a, id })}/>
             : <RunAction run={primary ? x : y} caseId={id} sets={sets} launch={launch}/>}</div>
       </div>
+      <CaseTags item={primary ?? other}/>
       {(typeof spec.source.focus === 'string' || spec.source.critical === true || pairId) && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         {spec.source.critical === true && <Badge color="amber">高风险</Badge>}
         {typeof spec.source.focus === 'string' && <><b>考察点</b>{spec.source.focus}</>}

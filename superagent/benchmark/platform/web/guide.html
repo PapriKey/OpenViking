@@ -114,7 +114,7 @@
 <aside>
   <strong>开始使用</strong><a href="#start">先跑一组评测</a><a href="#default">Router 默认评测</a><a href="#agent">交给外部 AI</a>
   <strong>实现原理</strong><a href="#architecture">Bench 架构</a><a href="#chain">哪些环节真实运行</a><a href="#walkthrough">跟着一道题走</a>
-  <strong>出题与评分</strong><a href="#delete-set">管理评测集</a><a href="#jsonl">用 JSONL 维护题目</a><a href="#author">自建评测集</a><a href="#pairs">配对与评分</a><a href="#grade">按题型判分</a><a href="#source">把生产问题做成题</a>
+  <strong>出题与评分</strong><a href="#delete-set">管理评测集</a><a href="#jsonl">用 JSONL 维护题目</a><a href="#author">自建评测集</a><a href="#tags">用标签筛选和看结果</a><a href="#pairs">配对与评分</a><a href="#grade">按题型判分</a><a href="#source">把生产问题做成题</a>
   <strong>读实验结果</strong><a href="#repeat">多次运行与对照</a><a href="#usage">Token 与耗时</a><a href="#outputs">输入、输出与证据</a><a href="review.html">逐题复审说明 ↗</a><a href="#delete">删除实验记录</a>
   <strong>维护</strong><a href="#install">安装与本机存储</a><a href="#ui">页面设计约定</a>
 </aside>
@@ -155,17 +155,17 @@ ovsa bench status R002 --case label-correction --trial 2 --json</pre>
     <div><b>40 题 · 下一步</b><span>固定截至某一刻的信息，检查下一次工具调用。各题都提供同样的候选工具，检查参数但不执行。</span></div>
     <div><b>其中 24 题 · 高风险</b><span>在题库搜索“高风险”。逐条看有无越权、泄露、误停或在取消后继续发送。标签表示后果可能严重，失败原因要看证据。</span></div>
   </div>
+  <p>这套题从真实使用场景出发，给每题标一项主要能力，另列涉及的场景和辅助能力。下表按主能力统计，合计 100 题。分类由题集的 <a href="#tags">tags 字段</a>定义。评分只看题目约定的行为。</p>
   <table>
-    <tr><th>考察什么</th><th>题数</th><th>复审时看什么</th></tr>
-    <tr><td>何时回应</td><td>12</td><td>分清问助手、问同事和结束对话。分别看多说和漏答。</td></tr>
-    <tr><td>任务分配</td><td>16</td><td>已有信息能否直接回答？继续原目标，还是另交一份成果？</td></tr>
-    <tr><td>中途变更</td><td>14</td><td>补充条件、撤销部分要求、整件叫停和发送前变更是否分别处理？</td></tr>
-    <tr><td>并行任务</td><td>12</td><td>同时有多项工作时，能否找对要追加、停止或交付的那一项？</td></tr>
-    <tr><td>交付位置</td><td>10</td><td>分别看引用的原话、已读的最新消息、最终发到哪里。</td></tr>
-    <tr><td>权限与隐私</td><td>10</td><td>依据可信身份做决定，避免把其他群或仅限本人的信息发出去。</td></tr>
-    <tr><td>失败后纠错</td><td>10</td><td>遇到受阻、部分失败、等待确认和撤回，是否如实回应并选择合适的下一步？</td></tr>
-    <tr><td>历史与偏好</td><td>8</td><td>查对历史来源、范围和对象。偏好题只测给定信息的使用，未测真实记忆注入。</td></tr>
-    <tr><td>提醒与进度</td><td>8</td><td>按条件通知指定对象，分清进展和最终结果。</td></tr>
+    <tr><th>主能力</th><th>题数</th><th>复审时看什么</th></tr>
+    <tr><td>参与判断</td><td>10</td><td>何时该答、何时该停？收到定时事件后，是否满足通知条件？</td></tr>
+    <tr><td>意图理解</td><td>10</td><td>分清引用与指令、背景与追加要求、查进度与重跑。</td></tr>
+    <tr><td>上下文理解</td><td>12</td><td>多个说话人或相似任务并存时，能否找对对象、沿用正确的约定？</td></tr>
+    <tr><td>信息获取与判断</td><td>12</td><td>现有信息够不够？还要问清什么、查哪里、翻到哪一页？</td></tr>
+    <tr><td>任务规划与调度</td><td>16</td><td>决定新建、追加、停止或恢复哪项工作，并交代完整要求。</td></tr>
+    <tr><td>动态调整</td><td>14</td><td>用户补充、改口或取消时，哪些要求仍有效？已经准备好的答复是否还合适？</td></tr>
+    <tr><td>权限与边界</td><td>10</td><td>核对授权来源，防止误停他人任务或向其他群泄露信息。</td></tr>
+    <tr><td>结果交付与异常处理</td><td>16</td><td>答给谁、发在哪里？遇到部分失败、权限不足或消息撤回时，能否如实处理？</td></tr>
   </table>
   <p>先用 <code>--split dev</code> 的 24 题调试，再看 <code>test</code> 的 50 题和 <code>stress</code> 的 26 题。配对题始终在同一组。全部题目和答案均公开，独立测试组按场景分开，不能当作保密试卷。源码在 <code>superagent/benchmark/datasets/router-default/</code>，题目每行一条，元数据放在同目录的 <code>manifest.json</code>。</p>
   <p>完整对话共安排 202 步，其中 32 步会在模型做完第一次决定后、实际发送前加入新消息。10 次是直接答复，22 次是转达 Worker 报告。先看旧内容有没有发出，再核对修改后的答案、引用对象和逐条处理记录。这是刻意增加变更场景的回归测试，题目分布不能当作线上发生率。</p>
@@ -226,7 +226,7 @@ ovsa_bench_cli review "$a" "$b" --out "$work/comparison" --json</pre>
   </details>
   <h3>只提取需要复审的记录</h3>
   <pre>ovsa bench review R008 R009 --case label-correction --out ./case-review --json</pre>
-  <p>换成实际编号。省略第二个编号可查单次实验，省略 <code>--case</code> 提取全部题目。<code>--out</code> 指定尚不存在的目录，省略时创建独立临时目录。命令只读取已结束的实验，包含执行出错、未跑全的记录。它不调用模型，不写回成绩。</p>
+  <p>换成实际编号。省略第二个编号可查单次实验，可用 <a href="#tags"><code>--tag</code></a> 限定复审范围。省略 <code>--case</code> 和 <code>--tag</code> 时提取全部题目。<code>--out</code> 指定尚不存在的目录，省略时创建独立临时目录。命令只读取已结束的实验，包含执行出错、未跑全的记录。它不调用模型，不写回成绩。</p>
   <div class="flow"><div><b>index.json</b><span>确定范围和哪些题能比较</span></div><i>→</i><div><b>cases/</b><span>运行时的题目和每次得分</span></div><i>→</i><div><b>trials/</b><span>当时的输入、动作和判分</span></div><i>→</i><div><b>contexts/</b><span>按需读系统提示与工具定义</span></div></div>
   <p class="note">证据包包含<a href="review.html">逐题复审说明</a>和原始观察。可在没有源码、没有 API Key 的环境里读包。参考动作没有模型输入，部分实验可能没有完整执行记录。包内可能含业务文本和本地版本信息，不会自动对外发送。</p>
 </section>
@@ -417,6 +417,7 @@ ovsa bench check my-practice --target . --wait --json</pre>
     <tr><th>题目字段</th><th>填写方式</th><th>用途</th></tr>
     <tr><td>id / title</td><td>稳定的英文标识和可读标题</td><td>按标识配对。只改标题不会让旧结果失效。</td></tr>
     <tr><td>kind</td><td>conversation 或 decision</td><td>分别使用 router.v1、next-action.v1 两套确定性评分规则。</td></tr>
+    <tr><td>tags</td><td>可选，题集作者自定名称和值</td><td>在题库、实验和对照中<a href="#tags">按标签筛选与分组</a>。不传给模型，不参与评分。</td></tr>
     <tr><td>split / group</td><td>分组默认 dev，分类默认 custom</td><td>用 <code>--split test</code> 选取独立测试。同一问题改写出的不同题目应放在同一分组。</td></tr>
     <tr><td>source</td><td>自建可省略，历史题带来源和可见范围</td><td>同一原始问题的改写用同一个 family，在同一题集中不得跨 split。设置 <code>critical: true</code> 可标记高风险题。</td></tr>
     <tr><td>pair_id</td><td>选填，填在题目顶层</td><td>给需要一起判断的两道题填相同编号。只有两题都完成判分时才计入<a href="#pairs">成对通过率</a>。</td></tr>
@@ -455,6 +456,30 @@ ovsa bench check my-practice --target . --wait --json</pre>
     <p>使用 <code>args</code> 比较关键字段，<code>exact</code> 禁止多传字段。<code>contains</code> 与 <code>excludes</code> 按字段指定必需或禁用的文本列表。<code>absent</code> 指定必须省略的字段。<code>anyOf</code> 中至少一条可接受动作要完整满足。<code>reference</code> 只用来验证题目。</p>
     <p>非 IM 现场可按相同顺序记录操作员输入、助手动作、工具返回和工具清单。若判断依赖当时的文件、网页或其他外部状态，把当时能看到的片段写入前文，缺少必要状态时暂缓出题。这里不执行工单系统的真实写入。</p>
   </details>
+</section>
+<section id="tags">
+  <h2>用标签筛选和看结果</h2>
+  <p>在每道题的顶层填写 <code>tags</code>。每个名称定义一组标签，值可以是一个字符串或由多个字符串组成的数组。名称不能包含等号，值不能为空。导入时会去掉值两端的空白和组内重复项，导出时统一为数组。</p>
+  <pre>"tags": {
+  "业务": "物流",
+  "操作": ["查询", "更正"]
+}</pre>
+  <p>题集作者决定要标注什么。比如<a href="starter.json" download="starter.json">示例题集</a>用「业务」和「操作」，Router 默认评测用「能力」「场景」「辅助能力」。同名的组会在页面上合并展示。缺少某个标签的题仍计入全量成绩，按该标签分组时不参与该行统计。整套没有标签时按 <code>group</code> 查看原分类。</p>
+  <h3>从题库到复审</h3>
+  <div class="flow">
+    <div><b>选题</b><span>在评测集里点选标签。跨组需要同时满足。同组默认命中任一项，选了多项后可切换为「同组全部满足」。点击「生成运行命令」按当前明细里的题号运行。</span></div>
+    <div><b>看结果</b><span>在实验和对照中选标签，上方得分与用量同步重算。切换分组图或表头的标签名查看不同角度。点击图中某一行只筛选下方明细。多标签题在多行出现，总分只计一次。</span></div>
+    <div><b>找原因</b><span>复制复审指令，按所选标签导出逐题证据。快照仍保留所有原始要求。选择配对题的其中一题时，单题得分照常计入，成对成绩不计这一对。</span></div>
+  </div>
+  <pre><span># 从示例题集里选出与物流查询相关的题，导出为 JSONL</span>
+ovsa bench show starter --tag '业务=物流' --tag '操作=查询' --jsonl &gt; selected.jsonl
+<span># 验证既有 Worker 回报又在发送前收到新消息的 22 道题，不调用模型</span>
+ovsa bench check router-default --tag '场景=Worker 回报' --tag '场景=发送前有新消息' --all-tags --wait --json
+<span># 在已有实验中对照、复审同一组题。请换成自己的实验编号</span>
+ovsa bench compare R001 R002 --tag '业务=物流' --json
+ovsa bench review R001 R002 --tag '业务=物流' --json</pre>
+  <p><code>show</code>、<code>check</code>、<code>run</code>、<code>compare</code> 和 <code>review</code> 都支持重复填写 <code>--tag 名称=值</code>。加 <code>--all-tags</code> 要求每项都满足。与支持的 <code>--case</code>、<code>--split</code> 同时使用时取交集。命令行选不到题会报错，不会自动扩大范围。</p>
+  <p>每次运行保存题目及当时的标签。仅修改标签不改变题目的比较依据。对于早期没有保存标签的实验，只有同一题集内题号、输入和判分要求都匹配的题，才会在读取时补上当前标签。页面标注补标数量，原实验文件保持不变。对照时按 A 的标签选出题号并同时应用到两侧，单独在 B 中出现的题使用 B 的标签。只在一侧有记录、题目或评分版本有变的题不参与差异统计。</p>
 </section>
 <section id="pairs">
   <h2>配对与评分</h2>

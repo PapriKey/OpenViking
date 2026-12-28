@@ -16,7 +16,8 @@ import { quietStop } from '../message-decision-e2e/fixtures.mjs';
 import { choose, nextAction } from './decision.mjs';
 import { compare, totals } from './metrics.mjs';
 import { createReportServer } from './server.mjs';
-import { install, getRun, getSet, read, detail, listRuns, listSets, initialize, reserve, record, finish } from './storage.mjs';
+import { install, getRun, getSet, read, detail, listRuns, listSets, initialize, reserve, record, finish, runWithCosts } from './storage.mjs';
+import { tagCounts, tagSelection } from './tags.mjs';
 import { prepareRun, runExperiment, select } from './experiment.mjs';
 import { root } from './target.mjs';
 import { external } from '../message-decision-e2e/router/score.mjs';
@@ -47,6 +48,112 @@ test('case keys track behavior independently of display names', () => {
   changed.turns[0].expect.body = 'another answer';
   assert.notEqual(caseKey(changed), caseKey(conversation));
   assert.deepEqual(dataset(dataset(starter)), dataset(starter));
+});
+
+test('tag vocabulary belongs to authors and never changes behavior, pairing or model input', async t => {
+  const home = temp(t);
+  const tags = { 区域: '华北', 动作: ['新增', '查询', ' 查询 '], ['__proto__']: 'a=b' };
+  const set = dataset(single({ ...decision, tags }));
+  const [c] = set.cases;
+  assert.deepEqual(c.tags, { 区域: ['华北'], 动作: ['新增', '查询'], ['__proto__']: ['a=b'] });
+  assert.equal(caseKey(c), caseKey(decision));
+  const old = install(home, set);
+  assert.equal(select(home, set.id, { tag: ['__proto__=a=b'] }).cases.length, 1);
+  const fresh = install(home, single(decision));
+  assert.equal(fresh.key, old.key);
+  assert.notEqual(fresh.revision, old.revision);
+  for (const bad of [null, [], 'x', { x: '' }, { x: [] }, { x: [1] }, { x: [' '] }, { 'a=b': 'x' }]) {
+    assert.throws(() => dataset(single({ ...decision, tags: bad })), /tag/);
+  }
+  const prompts = [];
+  for (const item of [c, decision]) {
+    const score = await choose(item, prompt => { prompts.push(prompt); return { call: item.reference }; });
+    assert(score.pass);
+  }
+  assert.deepEqual(prompts[0], prompts[1]);
+});
+
+test('tag selection intersects dimensions, supports unions and exact intersections, and deduplicates cases', t => {
+  const home = temp(t);
+  const cases = [
+    { ...conversation, id: 'one', tags: { 区域: '华北', 业务: ['工单', '物流', '物流'] } },
+    { ...conversation, id: 'two', tags: { 区域: '华北', 业务: '物流' } },
+    { ...conversation, id: 'three', tags: { 区域: '华东', 业务: '工单' } },
+    { ...conversation, id: 'four', tags: undefined },
+  ];
+  const set = dataset({ ...starter, cases });
+  install(home, set);
+  const tag = ['区域=华北', '业务=工单', '业务=物流'];
+  const pick = opts => select(home, set.id, opts).cases.map(c => c.id);
+  assert.deepEqual(pick({ tag }), ['one', 'two']);
+  assert.deepEqual(pick({ tag, 'all-tags': true }), ['one']);
+  assert.deepEqual(pick({ tag, case: 'two,three' }), ['two']);
+  assert.throws(() => pick({ tag, case: 'one,no-such-id' }), /Unknown case/);
+  assert.throws(() => pick({ tag: ['区域=南'] }), /empty selection/);
+  assert.throws(() => pick({ tag: ['区域'] }), /name=value/);
+  const counts = tagCounts(set.cases, tagSelection(tag));
+  assert.deepEqual([...counts.get('业务')], [['工单', 1], ['物流', 2]]);
+  assert.deepEqual([...counts.get('区域')], [['华北', 2], ['华东', 1]]);
+  assert.equal(tagCounts(set.cases, tagSelection(tag), true).get('业务').get('物流'), 1);
+  const result = spawnSync(process.execPath, [cli, 'show', set.id, '--tag', '业务=物流', '--tag', '业务=工单',
+    '--all-tags', '--jsonl'], { encoding: 'utf8', env: { ...process.env, OVSA_BENCH_HOME: home } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), set.cases[0]);
+  assert.notEqual(invoke(home, 'list', '--tag', '区域=华北').status, 0);
+  assert.notEqual(invoke(home, 'show', set.id, '--all-tags').status, 0);
+});
+
+test('compare and review select the same case IDs from the first run even after retagging', t => {
+  const home = temp(t);
+  function create(labels) {
+    const cases = labels.map((value, i) => ({ ...conversation, id: 'item-' + i, tags: { tier: value }, pair_id: 'contrast' }));
+    const slot = reserve(home);
+    const set = dataset({ ...starter, cases });
+    install(home, set);
+    const result = initialize(slot, set, { mode: 'check' });
+    for (const i of [0, 1]) record(slot.dir, result, i, 1, { pass: true });
+    finish(slot.dir, result, 'completed');
+    return result.id;
+  }
+  const a = create(['one & two', 'three']), b = create(['three', 'one & two']);
+  const tag = 'tier=one & two';
+  const pair = invoke(home, 'compare', a, b, '--tag', tag);
+  assert.equal(pair.status, 0);
+  assert.equal(pair.data.paired, 1);
+  assert.equal(pair.data.rows[0].id, 'item-0');
+  assert.deepEqual(pair.data.rows[0].tags.tier, ['one & two']);
+  assert.equal(pair.data.left.contrasts.n, 0);
+  assert.deepEqual(new URLSearchParams(pair.data.compare.split('?')[1]).getAll('tag'), [tag]);
+  const pack = invoke(home, 'review', a, b, '--tag', tag, '--case', 'item-0,item-1', '--out', path.join(home, 'review'));
+  assert.equal(pack.status, 0);
+  const index = read(pack.data.index);
+  assert.deepEqual(index.cases.map(c => c.id), ['item-0']);
+  assert.deepEqual(index.cases[0].results.map(x => x.tags.tier[0]), ['one & two', 'three']);
+  assert.equal(index.paired.paired, 1);
+  assert.notEqual(invoke(home, 'review', a, '--tag', 'tier=missing').status, 0);
+});
+
+test('only legacy runs receive read-only tags on identical cases, never from a changed answer or deleted set', t => {
+  const home = temp(t);
+  const set = dataset({ ...starter, cases: [conversation, decision].map(({ tags, ...c }) => c) });
+  const slot = reserve(home);
+  const run = initialize(slot, set, { mode: 'check' });
+  finish(slot.dir, run, 'completed');
+  install(home, starter);
+  assert.deepEqual(runWithCosts(home, run.id).cases.map(c => c.tags), [{}, {}]);
+  for (const c of run.cases) delete c.tags;
+  finish(slot.dir, run, 'completed');
+  const edited = structuredClone(conversation);
+  edited.turns[0].expect.body = 'different';
+  install(home, { ...starter, cases: [edited, decision] });
+  const [first, second] = runWithCosts(home, run.id).cases;
+  assert.equal(first.tags, undefined);
+  assert.deepEqual(second.tags, decision.tags);
+  assert.equal(second.tagsFromSet, true);
+  assert.equal(getRun(home, run.id).cases[1].tags, undefined);
+  assert.equal(read(path.join(slot.dir, 'set.json')).cases[1].tags, undefined);
+  fs.unlinkSync(path.join(home, 'sets', starter.id, 'set.json'));
+  assert(!runWithCosts(home, run.id).cases.some(c => c.tags));
 });
 
 test('explicit pairing works for historical cases, survives JSONL and is independent of source and grading', t => {

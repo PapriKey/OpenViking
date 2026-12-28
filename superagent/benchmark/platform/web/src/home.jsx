@@ -9,6 +9,7 @@ import { Button, Choice, DataTable, Hint, Pick, SearchBox, Switcher } from './ui
 import { Back, Badge, Launch, Open, State, Title, benchCli, count, comparisons, frac, label, linkFor, pairable,
   percent, stamp, useData, version, Loading, replaceHash, setQuery } from './shared.jsx';
 import { CaseTable } from './results.jsx';
+import { tagView } from './tags.jsx';
 import { Summary } from './summary.jsx';
 import { duration, tokens } from './usage.jsx';
 import { DeleteButton } from './delete.jsx';
@@ -175,20 +176,22 @@ export function Dataset({ set, launch, hash, askDelete }) {
   const { id } = set;
   const { data, error } = useData('sets/' + id);
   if (!data) return <Loading error={error}/>;
+  const view = tagView(data.cases, hash);
   function header(visible) {
     const ids = visible.length === data.cases.length ? undefined : visible.map(c => c.id);
     return <Title title={data.title} info={<>{count(data.cases.length)} 题 · <span className="mono">{data.id}</span>
-      {set.pairs > 0 && <> · {count(set.pairs)} 对场景</>}
+      {set.pairs > 0 && <> · {count(set.pairs)} 对题</>}
       {set.pairs > 0 && <> · <a href="/guide.html#pairs" target="_blank" rel="noreferrer">配对与评分 ↗</a></>}</>}
       action={<div className="row">{!set.builtin && <DeleteButton resource="sets" items={[set]} askDelete={askDelete}/>}
-        <Hint text="完整备份，保留题集编号、名称和所有题目"><Button href={'/api/sets/' + id} download={id + '.json'}>下载 JSON</Button></Hint>
-        <Hint text="每行一道完整题，便于筛选和编辑。文件不含题集编号和名称。">
-          <Button href={'/api/sets/' + id + '/cases.jsonl'} download={id + '.jsonl'}>下载 JSONL</Button>
+        <Hint text="完整备份，保留题集编号、名称和所有题目"><Button href={'/api/sets/' + id} download={id + '.json'}>下载{ids && '全部'} JSON</Button></Hint>
+        <Hint text="包含全部题目，每行一题，不含题集编号和名称。要导出部分题目，可用 show --tag 和 --jsonl。">
+          <Button href={'/api/sets/' + id + '/cases.jsonl'} download={id + '.jsonl'}>下载{ids && '全部'} JSONL</Button>
         </Hint>
         <Launch count={ids?.length} open={() => launch({ set: id, ids })}/></div>}/>;
   }
   return <>
     <Back href="#/sets">评测集</Back>
-    <CaseTable hash={hash} rows={data.cases} base={'#/sets/' + id} renderTitle={header}/>
+    <CaseTable hash={hash} rows={view.ids ? data.cases.filter(c => view.ids.has(c.id)) : data.cases}
+      base={'#/sets/' + id} renderTitle={header} view={view}/>
   </>;
 }

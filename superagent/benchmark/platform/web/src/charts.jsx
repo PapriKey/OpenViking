@@ -3,7 +3,7 @@
 
 import { BarChart, Bar, CartesianGrid, LabelList, Rectangle, XAxis, YAxis } from 'recharts';
 import { ChartContainer, ChartTooltip } from '@/components/ui/chart';
-import { label, frac, percent } from './shared.jsx';
+import { frac, percent } from './shared.jsx';
 
 const rate = (v) => v.n ? 100 * v.yes / v.n : null;
 
@@ -20,7 +20,7 @@ function Popup({ active, payload, dual }) {
 }
 
 export default function Groups({ categories, choose, dual }) {
-  const data = categories.map((c) => ({ ...c, name: label(c.group), a: rate(c.left), b: rate(c.right),
+  const data = categories.map((c) => ({ ...c, name: c.group, a: rate(c.left), b: rate(c.right),
     aLabel: frac(c.left), bLabel: frac(c.right) }));
   const name = data.map((d) => d.name + ' ' + d.aLabel + (dual ? ' → ' + d.bLabel : '')).join('，');
   const click = ({ activeTooltipIndex }) => {
@@ -36,8 +36,8 @@ export default function Groups({ categories, choose, dual }) {
         <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: '#777784', fontSize: 11 }}
           domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => v + '%'} height={23}/>
         <YAxis type="category" dataKey="name" axisLine={false} tickLine={false} tickMargin={12}
-          tick={{ fill: '#4c4d5c', fontSize: 12 }} tickFormatter={(v) => v.length > 6 ? v.slice(0, 5) + '…' : v}
-          width={80} interval={0}/>
+          tick={{ fill: '#4c4d5c', fontSize: 12 }} tickFormatter={(v) => v.length > 10 ? v.slice(0, 9) + '…' : v}
+          width={Math.min(136, Math.max(80, ...data.map(d => 14 + d.name.length * 12)))} interval={0}/>
         <ChartTooltip cursor={{ fill: '#f6f6fb' }} isAnimationActive={false} content={<Popup dual={dual}/>}/>
         {/* An explicit shape keeps zero-width bars in LabelList, so 0/N stays visible. */}
         {(dual ? ['a', 'b'] : ['a']).map((key) => <Bar key={key} dataKey={key} isAnimationActive={false}

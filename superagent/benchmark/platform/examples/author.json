@@ -9,6 +9,7 @@
       "kind": "conversation",
       "channel": "thread",
       "group": "direct",
+      "tags": { "业务": ["物流"], "操作": ["查询", "更正"] },
       "turns": [
         {
           "messages": [
@@ -45,6 +46,7 @@
       "title": "工单查询失败，先读正确的编号",
       "kind": "decision",
       "group": "recovery",
+      "tags": { "业务": ["工单"], "操作": ["查询", "重试"] },
       "input": {
         "system": "你是工单助手。只选择一个下一步工具调用。没有明确授权不可修改记录。",
         "history": [

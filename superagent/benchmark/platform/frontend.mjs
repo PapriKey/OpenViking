@@ -23,7 +23,7 @@ function inputs() {
     .map(entry => path.relative(web, path.join(entry.parentPath, entry.name))).sort();
   return {
     dependencies: fingerprint(['package-lock.json', 'package.json']),
-    sources: fingerprint(['../metrics.mjs', '../usage.mjs', 'tsconfig.json', ...src]),
+    sources: fingerprint(['../metrics.mjs', '../usage.mjs', '../tags.mjs', 'tsconfig.json', ...src]),
   };
 }
 

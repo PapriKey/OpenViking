@@ -186,6 +186,93 @@ test('desktop comparison, reproducible case link, command preview and guide', as
   assert.deepEqual(errors, []);
 });
 
+test('custom tag dimensions drive selection, drill-down, totals, commands and comparison without relabeling values', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-tags-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const labels = [
+    { domain: 'memory', stage: ['新建', '等待'] },
+    { domain: 'failed', stage: ['新建', '等待'] },
+    { domain: 'memory', stage: '新建' },
+    { domain: 'memory', stage: '等待' },
+    { domain: '选项'.repeat(50), stage: '特殊值 &=+?#' },
+    undefined,
+  ];
+  const set = dataset({ ...builtin, id: 'arbitrary', title: '状态测试',
+    cases: labels.map((tags, i) => ({ ...builtin.cases[i], tags })) });
+  install(home, set);
+  const a = fixture(home, null, set), b = fixture(home, a, set);
+  const server = createReportServer(home, 'ovsa bench');
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const root = 'http://127.0.0.1:' + server.address().port;
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1120, height: 900 } });
+  page.setDefaultTimeout(6500);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.lastCopy = text; } } });
+  });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const tag = value => page.locator('.tag-option').filter({ has: page.getByText(value, { exact: true }) });
+  const selected = n => page.locator('.tag-total').filter({ hasText: n + ' / 6 题' }).waitFor();
+  await page.goto(root + '/#/sets/arbitrary');
+  await selected(6);
+  assert.equal(await tag('failed').count(), 1);
+  assert.doesNotMatch(await page.locator('.tag-panel').innerText(), /能力|场景|会话历史/);
+  await tag('新建').click();
+  await tag('等待').click();
+  await selected(4);
+  await page.getByRole('combobox', { name: '同组标签匹配方式' }).click();
+  await page.getByRole('option', { name: '同组全部满足' }).click();
+  await selected(2);
+  await tag('failed').click();
+  await selected(1);
+  await page.reload();
+  await selected(1);
+  assert.equal(await page.locator('tbody tr td').first().innerText(), '2');
+  await page.getByRole('button', { name: /生成运行命令/ }).click();
+  assert.match(await page.locator('.commandline code').textContent(), /--case sample-1 /);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '清除标签' }).click();
+  await tag('特殊值 &=+?#').click();
+  await selected(1);
+  assert.equal(new URLSearchParams(page.url().split('?')[1]).get('tag'), 'stage=特殊值 &=+?#');
+  await page.goto(root + '/#/runs/' + a + '?tag=domain%3Dmemory');
+  await page.locator('.score-values').getByText('3/3', { exact: true }).waitFor();
+  assert.equal(await page.locator('.case-cell').count(), 3);
+  await page.locator('.case-cell').first().click();
+  const drawer = page.locator('[data-slot="sheet-content"]');
+  await drawer.locator('.case-labels').getByText('memory').waitFor();
+  await drawer.getByRole('button', { name: '下一题' }).click();
+  await page.waitForURL(/sample-2\?tag=/);
+  await drawer.getByRole('button', { name: '关闭' }).click();
+  await selected(3);
+  await page.locator('.visuals').getByRole('combobox', { name: '按标签分组' }).click();
+  await page.getByRole('option', { name: 'stage' }).click();
+  await page.locator('.chart-body [aria-label*="新建 2/2"]').first().waitFor({ state: 'attached' });
+  await page.goto(root + '/#/compare/' + a + '/' + b + '?tag=stage%3D新建');
+  await page.locator('.score-values').filter({ hasText: '2/3' }).waitFor();
+  assert.match(await page.locator('.score-values').innerText(), /3\/3/);
+  await page.getByRole('button', { name: '复制复审指令' }).click();
+  assert.match(await page.evaluate(() => window.lastCopy), /--case sample-0,sample-1,sample-2 /);
+  await page.locator('.distribution-links').getByText(/改善/).click();
+  await page.waitForURL(/tag=.*filter=improved/);
+  await page.locator('tbody tr').filter({ hasText: 'sample-1' }).waitFor();
+  assert.equal(await page.locator('#cases tbody tr').count(), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1120);
+  await page.goto(root + '/#/sets/arbitrary?tag=broken');
+  await selected(0);
+  assert(await page.getByRole('button', { name: /生成运行命令/ }).isDisabled());
+  await page.getByRole('button', { name: '清除标签' }).click();
+  await selected(6);
+  await page.goto(root + '/#/sets/ui-sample');
+  await page.getByRole('combobox', { name: '按分类筛选' }).waitFor();
+  assert.equal(await page.locator('.tag-panel').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('custom decision sets opt into pairs without Router-specific scores or a focus description', async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-custom-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -240,7 +327,7 @@ test('custom decision sets opt into pairs without Router-specific scores or a fo
   assert.doesNotMatch(await drawer.innerText(), /看配对题|配对 ID/);
   await drawer.getByRole('button', { name: '关闭' }).click();
   await drawer.waitFor({ state: 'hidden' });
-  await page.getByText(/1 对场景/).waitFor();
+  await page.getByText(/1 对题/).waitFor();
   await page.goto(root + '/guide.html#pairs');
   const sample = (await page.locator('#pair-sample').innerText()).trim().split('\n').map(s => JSON.parse(s));
   assert.equal(install(home, { ...set, id: 'guide-pair', cases: sample }).pairs, 1);
@@ -267,6 +354,12 @@ test('custom decision sets opt into pairs without Router-specific scores or a fo
   assert.equal(await table.locator('tbody tr').count(), 1);
   await kinds.getByRole('tab', { name: '全部' }).click();
   assert.equal(await table.locator('tbody tr').count(), 2);
+  await kinds.getByRole('tab', { name: '完整对话' }).click();
+  await page.getByRole('button', { name: '工单 · 1 题' }).click();
+  await page.getByText('没有符合筛选的题目').waitFor();
+  assert.match(await page.getByRole('combobox', { name: '按题型筛选' }).innerText(), /完整对话/);
+  await kinds.getByRole('tab', { name: '全部' }).click();
+  assert.equal(await table.locator('tbody tr').count(), 1);
   assert.deepEqual(errors, []);
 });
 

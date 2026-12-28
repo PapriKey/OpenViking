@@ -151,7 +151,8 @@ export function compare(left, right) {
       const delta = y.yes * x.n - x.yes * y.n;
       change = delta > 0 ? 'improved' : delta < 0 ? 'regressed' : y.yes === y.n ? 'passed' : y.yes ? 'variable' : 'failed';
     }
-    rows.push({ id, title: src.title, kind: src.kind, group: src.group, change, left: x, right: y });
+    rows.push({ id, title: src.title, kind: src.kind, group: src.group, ...(src.tags && { tags: src.tags }),
+      change, left: x, right: y });
   }
   return {
     rows, paired: leftItems.length,

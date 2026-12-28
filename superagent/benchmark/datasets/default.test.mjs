@@ -18,6 +18,26 @@ const cases = suite.cases;
 const item = id => cases.find(c => c.id === id);
 const decisions = cases.filter(c => c.kind === 'decision');
 
+test('the default set describes capabilities and overlapping situations in the data', () => {
+  assert.equal(new Set(cases.flatMap(c => c.tags.能力)).size, 8);
+  for (const [a, b] of Object.values(Object.groupBy(cases, c => c.pair_id))) {
+    assert.deepEqual(a.tags.能力, b.tags.能力);
+  }
+  for (const c of cases) {
+    assert.equal(c.tags.能力.length, 1);
+    assert(c.tags.场景.length);
+    assert(!c.tags.辅助能力?.includes(c.tags.能力[0]));
+    if (c.kind === 'conversation') {
+      assert.equal(c.tags.场景.includes('发送前有新消息'), c.turns.some(t => t.during), c.id);
+      assert.equal(c.tags.场景.includes('Worker 回报'), c.turns.some(t => t.report), c.id);
+    }
+  }
+  const interrupted = cases.filter(c => c.tags.场景.includes('发送前有新消息'));
+  assert.equal(interrupted.length, 32);
+  assert.equal(interrupted.filter(c => c.tags.场景.includes('Worker 回报')).length, 22);
+  assert.deepEqual(cases.find(c => c.pair_id === 'in-flight').tags.能力, ['动态调整']);
+});
+
 test('default release keeps pairs together and all choices independent of the answer', () => {
   assert.equal(cases.length, 100);
   assert.equal(decisions.length, 40);

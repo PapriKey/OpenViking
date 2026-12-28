@@ -142,6 +142,8 @@ export function initialize(slot, set, config) {
   write(path.join(dir, 'set.json'), set);
   const cases = set.cases.map((c) => ({
     id: c.id, title: c.title, split: c.split, group: c.group, kind: c.kind, source: c.source.type,
+    // An explicit empty object also freezes the absence of tags.
+    tags: c.tags ?? {},
     ...(typeof c.source.family === 'string' && { family: c.source.family }),
     ...(c.pair_id && { pair_id: c.pair_id }),
     ...(c.source.critical === true && { critical: true }),
@@ -200,10 +202,27 @@ export function getRun(home, id) {
   return run;
 }
 
-// Older summaries omitted timing and usage details, even when they kept
-// turn counts. Hydrate only the detailed view. Never rewrite grades or files.
+// A run with its own annotations always keeps them. For an untagged run we
+// can display today's tags on identical cases without rewriting the snapshot.
+function supplementTags(home, run) {
+  if (run.cases.some(c => c.tags)) return;
+  let set;
+  try { set = getSet(home, run.set.id); }
+  catch { return; } // A deleted or unreadable dataset must not hide a saved run.
+  const tagged = new Map(set.cases.filter(c => c.tags).map(c => [c.id, c]));
+  for (const item of run.cases) {
+    const c = tagged.get(item.id);
+    if (c && caseKey(c) === item.key) {
+      item.tags = c.tags;
+      item.tagsFromSet = true;
+    }
+  }
+}
+
+// Hydrate only the detailed view. Never rewrite grades or files.
 export function runWithCosts(home, id) {
   const run = getRun(home, id);
+  supplementTags(home, run);
   if (run.mode !== 'model' || run.totals.tokenCalls !== undefined) return run;
   for (const item of run.cases) {
     for (const trial of item.trials) {

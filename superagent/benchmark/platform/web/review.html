@@ -42,6 +42,7 @@
     <tr><td>4　动作与结果</td><td><code>requests[].response.call</code> 是解析后的工具选择。按顺序和 <code>response.hash</code> 对照执行尝试的 <code>hash</code>。先排除固定步骤。同一次运行可以有多次请求，重试时可见的信息会变化。原始模型响应、内部思考和鉴权请求头没有保留。</td></tr>
     <tr><td>5　返回页面</td><td><code>trials[].link</code> 仅适用于连接原始数据目录的本机网页。独立复审时直接引用相对文件名与字段。试次编号从 1 开始，JSON 数组下标从 0 开始。</td></tr>
   </table>
+  <p><code>cases[].results[].tags</code> 是题集作者提供的标签。<code>tagsFromSet</code> 为真表示按当前题集补标。标签可用于分组归因，不能作为正确答案。按标签导出的证据只覆盖所选题号，不能据此推断整场成绩。跨实验选择以首场的标签为准，只有第二场包含的题使用第二场的标签。</p>
   <p>先按 <code>index.json</code> 中 <code>cases[].results[].runId</code> 和 <code>pair_id</code> 找到配对关系。新题在 <code>spec.pair_id</code> 指定配对，早期已有成对成绩的实验在索引里保留原关系。<code>spec.source.family</code> 只记录同源关系。在同一次重复中核对两题，检查改变关键条件后动作是否也跟着改变。只有两题都已判分才计入 <code>totals.contrasts</code>。跨实验只比较相同的两道题和相同次数。只导出一题时不要推断另一题的结果。<code>spec.source.critical</code> 标注潜在风险，实际影响需另查发送与执行记录。</p>
   <details><summary>用 Node.js 按索引读取所有题和试次</summary>
     <p>在证据包目录执行下例。它只打印编号和状态。需要查看某次调用时，读取该次的 <code>record.requests</code> 和对应的 <code>contextFile</code>。</p>

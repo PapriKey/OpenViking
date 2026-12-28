@@ -9,6 +9,7 @@ import { digest } from './platform/dataset.mjs';
 import { casesJSONL, readDatasetSource } from './platform/dataset-files.mjs';
 import { select, launch } from './platform/experiment.mjs';
 import { compare } from './platform/metrics.mjs';
+import { filterRuns } from './platform/tags.mjs';
 import { exportReview } from './platform/review.mjs';
 import { createReportServer } from './platform/server.mjs';
 import { defaultHome, deleteRuns, deleteSets, detail, getRun, runWithCosts, getSet, install, listRuns, listSets, mkdir, overview, runDir } from './platform/storage.mjs';
@@ -28,16 +29,21 @@ const help = (cli) => `OVSA Bench  ·  ${cli} <command> [--json]
   delete RUN [RUN ...] --confirm                      Permanently delete selected finished runs and evidence
   compare LEFT RIGHT                                 Pair same-version cases and display changes
   review RUN [RUN] [--case ID,...] [--out NEW_DIR]    Export per-trial evidence and reviewer guide, no model requests
+  --tag NAME=VALUE (show, check, run, compare, review) Repeat to match any value per name and all selected names
+  --all-tags                                         Require every --tag, even within the same name
   For production examples, export material from Console Task History. Author and review cases before add.
   All commands use OVSA_BENCH_HOME (default ~/.ovsa-bench). Web routes and examples: /guide.html`;
 
-const switches = ['json', 'jsonl', 'ark', 'wait', 'help', 'allow-history', 'confirm', 'no-open'];
+const switches = ['json', 'jsonl', 'ark', 'wait', 'help', 'allow-history', 'confirm', 'no-open', 'all-tags'];
 const values = ['case', 'split', 'tools', 'target', 'repeat', 'name', 'compare', 'port', 'trial', 'out', 'id', 'title'];
 const options = Object.fromEntries([...switches, ...values].map((k) => [k, { type: switches.includes(k) ? 'boolean' : 'string' }]));
+options.tag = { type: 'string', multiple: true };
 async function main(args, cli) {
   const { positionals, values: opts } = parseArgs({ args, options, allowPositionals: true });
   const [command = cli === 'ovsa bench' ? 'serve' : 'help', arg, second] = positionals;
   if (command === 'help' || opts.help) return console.log(help(cli));
+  if (opts['all-tags'] && !opts.tag) throw new Error('--all-tags requires --tag');
+  if (opts.tag && !['show', 'run', 'check', 'compare', 'review'].includes(command)) throw new Error('Unexpected --tag for ' + command);
   if (opts.jsonl && (command !== 'show' || opts.json)) throw new Error('Use show SET --jsonl without --json.');
   if (command !== 'add' && (opts.id !== undefined || opts.title !== undefined)) throw new Error('--id and --title require add');
   if (opts.confirm && command !== 'delete' && command !== 'delete-set') throw new Error('--confirm requires delete or delete-set');
@@ -45,7 +51,7 @@ async function main(args, cli) {
     throw new Error('--trial requires status RUN --case ID');
   }
   if (command === 'run' || command === 'check') {
-    const allowed = ['ark', 'wait', 'json', 'target', 'repeat', 'name', 'case', 'split', 'tools', 'compare', 'port'];
+    const allowed = ['ark', 'wait', 'json', 'target', 'repeat', 'name', 'case', 'split', 'tag', 'all-tags', 'tools', 'compare', 'port'];
     if (command === 'run') allowed.push('allow-history');
     const unused = Object.keys(opts).find((k) => !allowed.includes(k));
     if (unused) throw new Error('Unexpected option for ' + command + ': --' + unused);
@@ -122,11 +128,14 @@ async function main(args, cli) {
     return emit({ ...summary(run), cases: run.cases });
   }
   if (command === 'compare') {
-    const pair = compare(runWithCosts(home, arg), runWithCosts(home, second));
-    return emit({ compare: base + '/#/compare/' + arg + '/' + second, ...pair });
+    const pair = compare(...filterRuns([runWithCosts(home, arg), runWithCosts(home, second)], opts));
+    const query = new URLSearchParams();
+    for (const value of opts.tag ?? []) query.append('tag', value);
+    if (opts['all-tags']) query.set('all-tags', '1');
+    return emit({ compare: base + '/#/compare/' + arg + '/' + second + (query.size ? '?' + query : ''), ...pair });
   }
   if (command === 'review') {
-    const unused = Object.keys(opts).find(k => !['case', 'out', 'port', 'json'].includes(k));
+    const unused = Object.keys(opts).find(k => !['case', 'tag', 'all-tags', 'out', 'port', 'json'].includes(k));
     if (unused) throw new Error('Unexpected option for review: --' + unused);
     return emit(exportReview(home, positionals.slice(1), opts, base));
   }

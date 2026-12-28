@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { digest, hash } from './dataset.mjs';
+import { matchesTags, tagSelection } from './tags.mjs';
 import { choose } from './decision.mjs';
 import { trialCosts } from './usage.mjs';
 import { profileFor, publishedCall, taskActions } from '../message-decision-e2e/router/tools.mjs';
@@ -14,9 +15,11 @@ import { getSet, reserve, initialize, now, record, getRun, save, finish, read, w
 
 export function select(home, setId, opts) {
   const set = getSet(home, setId);
-  const ids = opts.case?.split(',');
-  const cases = set.cases.filter((c) => (!ids || ids.includes(c.id)) && (opts.split === undefined || c.split === opts.split));
-  if (!cases.length || ids?.some((id) => !cases.some((c) => c.id === id))) throw new Error('Unknown case or empty selection');
+  const ids = opts.case === undefined ? null : new Set(opts.case.split(','));
+  const tags = tagSelection(opts.tag);
+  const pool = ids ? set.cases.filter(c => ids.has(c.id)) : set.cases;
+  const cases = pool.filter(c => (opts.split === undefined || c.split === opts.split) && matchesTags(c.tags, tags, opts['all-tags']));
+  if (!cases.length || (ids && pool.length !== ids.size)) throw new Error('Unknown case or empty selection');
   return { ...set, cases };
 }
 

@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { routerTools, taskActions } from '../message-decision-e2e/router/tools.mjs';
 import { nextAction } from './decision.mjs';
+import { normalizeTags } from './tags.mjs';
 
 export const slug = (s) => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(s);
 export const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -162,11 +163,12 @@ function prepare(raw) {
   const c = structuredClone(raw);
   c.kind ??= 'conversation';
   ensure(['conversation', 'decision'].includes(c.kind) && validKey(c.id), 'Invalid case ID or kind');
-  const common = ['id', 'title', 'split', 'group', 'kind', 'source', 'grader', 'pair_id'];
+  const common = ['id', 'title', 'split', 'group', 'tags', 'kind', 'source', 'grader', 'pair_id'];
   fields(c, common.concat(c.kind === 'conversation' ? ['channel', 'turns'] : ['input', 'expect', 'reference']));
   c.title ??= c.id;
   c.split ??= 'dev';
   c.group ??= 'custom';
+  if (c.tags !== undefined) c.tags = normalizeTags(c.tags);
   c.source ??= { type: 'synthetic' };
   ensure(text(c.title) && slug(c.split) && slug(c.group), 'Invalid case title, split or group');
   ensure(['synthetic', 'history'].includes(c.source.type), 'Unknown source');
@@ -192,7 +194,8 @@ function prepare(raw) {
 }
 
 export function dataset(raw) {
-  fields(raw, ['version', 'id', 'title', 'cases']);
+  fields(raw, ['version', 'id', 'title', 'cases', 'order']);
+  if (raw.order !== undefined) ensure(Number.isSafeInteger(raw.order), 'Expected an integer dataset order');
   ensure(raw.version === 1 && slug(raw.id) && text(raw.title) && list(raw.cases), 'Expected {version:1,id,title,cases:[...]}');
   const ids = new Set();
   const families = new Map();
@@ -229,6 +232,6 @@ export function dataset(raw) {
 // Pair membership affects the additional pair metric, not the individual
 // test. Source family still seeds the simulated message and user IDs.
 export function caseKey(c) {
-  const { title, group, split, source, pair_id, ...body } = c;
+  const { title, group, split, source, pair_id, tags, ...body } = c;
   return digest({ ...body, source: source.type, family: source.family });
 }

@@ -1,11 +1,13 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { lazy, Suspense, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Button, Empty, Choice, DataTable, Hint, SearchBox, Switcher } from './ui.jsx';
 import { Card } from '@/components/ui/card';
 import { ArrowLeftRight, ChevronRight, CircleAlert, Check, X, Minus } from 'lucide-react';
-import { compare, resultFor, ratio } from '../../metrics.mjs';
+import { compare, resultFor, ratio, totals } from '../../metrics.mjs';
+import { caseUnion, restrictRuns } from '../../tags.mjs';
+import { Dimension, TagFilters, tagView } from './tags.jsx';
 import { Back, Badge, count, changeLabels, active, frac, isCheck, Json, label, Launch, linkFor,
   Loading, percent, State, stamp, useData, version } from './shared.jsx';
 import { ReviewCopy, RunAction, Title, replaceHash, setQuery } from './shared.jsx';
@@ -47,65 +49,76 @@ export function Comparison({ runs, sets, left, right, hash, launch }) {
   if (!a.data || !b.data) return <Loading error={a.error || b.error}/>;
   if (isCheck(a.data) !== isCheck(b.data) || left === right) return <Loading error="请选择两次不同且类型一致的实验。"/>;
   const x = a.data, y = b.data;
-  const pair = compare(x, y);
+  const view = tagView(caseUnion([x, y]), hash);
+  const pair = compare(...restrictRuns([x, y], view.ids));
   const check = isCheck(x);
   const first = new Map(x.cases.map((c) => [c.id, c])), last = new Map(y.cases.map((c) => [c.id, c]));
   const rows = pair.rows.map((r) => ({ ...r, a: first.get(r.id), b: last.get(r.id) }));
-  const jump = (l, r) => { location.hash = linkFor(l, r); };
+  const jump = (l, r) => { location.hash = linkFor(l, r) + view.suffix; };
   return <>
     <Title title={check ? '验证记录对照' : '实验对照'} info={'共 ' + pair.paired + ' 道题可比较 · 按题目内容与评分版本配对'}
-      action={<div className="row"><ReviewCopy run={x} other={y}/><RunAction run={y} sets={sets} launch={launch}/></div>}/>
+      action={<div className="row"><ReviewCopy run={x} other={y} ids={view.ids}/><RunAction run={y} sets={sets} launch={launch} ids={view.ids}/></div>}/>
     <Card className="gap-3 px-5">
       <div className="selectors">
         <RunSelect letter="A" value={x} runs={runs} other={y} onChange={(v) => jump(v, right)}/>
         <Button aria-label="交换实验" icon={<ArrowLeftRight size={16}/>} onClick={() => jump(right, left)}/>
         <RunSelect letter="B" value={y} runs={runs} other={x} onChange={(v) => jump(left, v)}/>
       </div>
-      {pair.paired > 0 && <Summary left={pair.left} right={pair.right} changes={pair.changes} base={linkFor(left, right)} check={check}/>}
+      <TagFilters view={view} dual/>
+      {pair.paired > 0 && <Summary left={pair.left} right={pair.right} changes={pair.changes} base={linkFor(left, right) + view.suffix} check={check}/>}
       {x.scoring !== y.scoring ? <p className="warning">评分版本不同（{x.scoring} 与 {y.scoring}），仅展示原始结果，不计算改善或退步。</p>
         : pair.paired !== pair.rows.length && <p className="warning">{pair.rows.length - pair.paired} 题只在单侧、版本有变或未跑全，已从上方统计排除。</p>}
       {x.repeat !== y.repeat && <div className="warning">每题运行次数不同。通过率按各自次数计算，分项判分和用量只比较双方都有对应记录的部分。</div>}
       {x.model !== y.model && <p className="warning">两个实验使用不同接入点，差异可能来自模型。</p>}
       <div className="metapair"><RunMeta run={x}/><RunMeta run={y}/></div>
     </Card>
-    <CaseTable key={left + right} base={linkFor(left, right)} hash={hash} rows={rows} run={x} second={y}/>
+    <CaseTable key={left + right} base={linkFor(left, right)} hash={hash} rows={rows} run={x} second={y} view={view}/>
   </>;
 }
 
 export function Report({ runs, sets, id, launch, hash, askDelete }) {
   const { data: run, error } = useData('runs/' + id, active(runs.find((r) => r.id === id)));
   if (!run) return <Loading error={error}/>;
-  const t = run.totals;
+  const view = tagView(run.cases, hash);
+  const cases = view.ids ? run.cases.filter(c => view.ids.has(c.id)) : run.cases;
+  const t = view.ids ? totals(cases, run.repeat) : run.totals;
   return <>
     <Back href={isCheck(run) ? '#/?tab=check' : '#/'}>实验记录</Back>
     <Title title={run.name} info={<>{id} · {run.set.title} · {run.set.count} 题 × {run.repeat} 次 · {stamp(run.createdAt)}　<State value={run.state}/></>}
-      action={<div className="row"><DeleteButton compact items={[run]} askDelete={askDelete}/><ReviewCopy run={run}/>
-        {runs.some(r => r.id === run.baseline) && <Button href={linkFor(run.baseline, id)}>与 {run.baseline} 对照</Button>}
-        <RunAction run={run} sets={sets} launch={launch}/></div>}/>
+      action={<div className="row"><DeleteButton compact items={[run]} askDelete={askDelete}/><ReviewCopy run={run} ids={view.ids}/>
+        {runs.some(r => r.id === run.baseline) && <Button href={linkFor(run.baseline, id) + view.suffix}>与 {run.baseline} 对照</Button>}
+        <RunAction run={run} sets={sets} launch={launch} ids={view.ids}/></div>}/>
     <Card className="gap-3 px-5">
       <div className="section-header"><h2>{isCheck(run) ? '用例验证 · 不计入模型表现' : '实验结果'}</h2>
         <span className="meta">{t.finished}/{t.planned} 次已结束 {run.elapsedMs != null && ' · 实验总耗时 ' + duration(run.elapsedMs)}{active(run) && run.current && ' · 正在执行 ' + run.current.id + ' 第 ' + run.current.trial + ' 次'}</span></div>
-      <Summary left={t} base={linkFor(id)} check={isCheck(run)}/>
+      <TagFilters view={view}/>
+      {cases.length > 0 && <Summary left={t} base={linkFor(id) + view.suffix} check={isCheck(run)}/>}
       {(t.errors > 0 || run.error || t.unknownVisible > 0) && <div className="warning">
         <CircleAlert size={15}/>{run.error} {t.errors} 次执行错误，{t.unknownVisible} 次缺少可见结果证据。对应指标排除缺失项。</div>}
       <RunMeta run={run}/>
     </Card>
-    <CaseTable key={id} rows={run.cases.map((c) => ({ ...c, a: c, left: resultFor(c, run.repeat) }))} run={run} hash={hash} base={linkFor(id)}/>
+    <CaseTable key={id} rows={cases.map((c) => ({ ...c, a: c, left: resultFor(c, run.repeat) }))} run={run} hash={hash} base={linkFor(id)} view={view}/>
   </>;
 }
 
-function groupData(rows, second) {
+function groupData(rows, second, dimension) {
   const groups = new Map();
   for (const row of rows) {
     if (second && excluded.has(row.change)) continue;
-    if (!groups.has(row.group)) groups.set(row.group, { group: row.group, left: [], right: [] });
-    const data = groups.get(row.group);
-    data.left.push(...row.a.trials.filter((t) => t.status === 'ok'));
-    if (second) data.right.push(...row.b.trials.filter((t) => t.status === 'ok'));
+    for (const group of groupValues(row, dimension)) {
+      if (!groups.has(group)) groups.set(group, { group, left: [], right: [] });
+      const data = groups.get(group);
+      data.left.push(...row.a.trials.filter((t) => t.status === 'ok'));
+      if (second) data.right.push(...row.b.trials.filter((t) => t.status === 'ok'));
+    }
   }
   return [...groups.values()].map(({ group, left, right }) => ({ group, left: ratio(left, 'pass'), right: ratio(right, 'pass') }));
 }
 
+function groupValues(row, dimension) {
+  if (!dimension) return [row.group];
+  return Object.hasOwn(row.tags ?? {}, dimension) ? row.tags[dimension] : [];
+}
 
 function Trials({ rows, run, second, href }) {
   const versions = second ? [run, second] : [run];
@@ -137,9 +150,9 @@ function Trials({ rows, run, second, href }) {
   </div>;
 }
 
-function Visuals({ rows, run, second, kinds, kind, setKind, open, changeFilter, href }) {
+function Visuals({ rows, run, second, kinds, kind, setKind, open, changeFilter, href, view }) {
   const highlights = kind ? rows.filter((r) => r.kind === kind) : rows;
-  const categories = groupData(highlights, !!second);
+  const categories = groupData(highlights, !!second, view.by);
   const counted = new Map();
   const status = (r) => r.change ?? r.left.state;
   for (const row of highlights) counted.set(status(row), (counted.get(status(row)) ?? 0) + 1);
@@ -147,13 +160,15 @@ function Visuals({ rows, run, second, kinds, kind, setKind, open, changeFilter, 
   return <section className="visuals">
     <Card className="min-w-0 gap-2 px-5">
       <div className="section-header"><h2>{isCheck(run) ? '分组验证' : '分组通过率'}</h2>
+        {view.by && <div className="group-choice"><Dimension view={view}/></div>}
         {kinds.size > 1 && <Switcher name="图表题型" value={kind || 'all'} onChange={v => setKind(v === 'all' ? '' : v)}
           options={[{ value: 'all', label: '全部' }, ...[...kinds].map(k => ({ label: label(k), value: k }))]}/>}
         {second && <div className="legend"><span className="dot-a"/>A<span className="dot-b"/>B</div>}
       </div>
       {categories.length ? <Suspense fallback={<div style={{ height: 208 }}/>}>
         <Groups categories={categories} dual={!!second} choose={open}/>
-      </Suspense> : <Empty description="没有可配对的完整结果"/>}
+      </Suspense> : <Empty description={view.by ? '当前分组下没有可统计的记录' : '没有可配对的完整结果'}/>}
+      {view.by && <span className="meta">仅统计带有该标签的题目。同一题可以出现在多行。</span>}
     </Card>
     <Card className="min-w-0 gap-3 px-5">
       <div className="section-header"><h2>{repeat ? '逐次结果' : second ? '逐题变化' : '逐题结果'}</h2>
@@ -181,13 +196,19 @@ function isCritical(r) {
   if (r.a && r.b && !excluded.has(r.change)) return r.a.critical && r.b.critical;
   return r.source?.critical === true || r.a?.critical || r.b?.critical;
 }
-function columnsFor(run, second, href) {
+function columnsFor(run, second, href, view) {
   const cols = [
     { header: '#', meta: { width: 52 }, accessorKey: 'no', sortDescFirst: false },
     { header: '题目', id: 'name', cell: ({ row: { original: r } }) => <div className="cell-name">
       <a href={href(r)}>{r.title}</a><div className="meta mono">{r.id}</div></div> },
-    { header: '分类', id: 'group', meta: { width: 125 }, cell: ({ row: { original: r } }) =>
-      <>{label(r.group)}<div className="meta">{label(r.kind)}{run && isCritical(r) && ' · 高风险'}</div></> },
+    { header: () => <div className="group-choice"><Dimension view={view}/></div>, id: 'group', meta: { width: 144 },
+      cell: ({ row: { original: r } }) => {
+        const tags = Object.entries(r.tags ?? {}).map(([k, values]) => k + ' · ' + values.join('、'));
+        return <Hint text={tags.length > 0 && <div className="wrap-anywhere">{tags.map(t => <div key={t}>{t}</div>)}</div>}>
+          <div><div className="truncate">{groupValues(r, view.by).join('、') || '—'}</div>
+            <div className="meta">{label(r.kind)}{run && isCritical(r) && ' · 高风险'}</div></div>
+        </Hint>;
+      } },
   ];
   if (!run) {
     cols.push({ header: '题目来源', id: 'source', meta: { width: 165 }, cell: ({ row: { original: r } }) =>
@@ -219,22 +240,23 @@ function columnsFor(run, second, href) {
   return cols;
 }
 
-export function CaseTable({ rows: source, base, hash, run, second, renderTitle }) {
-  const rows = useMemo(() => source.map((row, i) => ({ ...row, no: i + 1 })), [source]);
+export function CaseTable({ rows: source, base, hash, run, second, renderTitle, view }) {
+  const rows = source.map(row => ({ ...row, no: view.numbers.get(row.id) }));
   const params = new URLSearchParams(hash.split('?')[1]);
   for (const key of ['l', 'r', 'view']) params.delete(key);
-  const [filter, group, q, split, kind] = ['filter', 'group', 'q', 'split', 'kind'].map((k) => params.get(k) ?? '');
+  const [filter, group, q, split, kind, bucket] = ['filter', 'group', 'q', 'split', 'kind', 'bucket'].map((k) => params.get(k) ?? '');
   useEffect(() => {
     if (filter) document.getElementById('cases')?.scrollIntoView({ block: 'start' });
   }, [filter]);
-  const kinds = new Set(rows.map((r) => r.kind));
-  const chartKind = kinds.size === 1 ? rows[0]?.kind : kind || params.get('graph') || '';
+  // Keep a saved filter visible even when the selected tags leave no cases of that kind.
+  const kinds = new Set(view.cases.map(r => r.kind));
+  const chartKind = kinds.size === 1 ? view.cases[0]?.kind : kind || params.get('graph') || '';
   function update(values) {
     for (const [k, value] of Object.entries(values)) value ? params.set(k, value) : params.delete(k);
     replaceHash(base + setQuery(params));
   }
   function subset(values) {
-    update({ q: '', group: '', filter: '', kind: kinds.size > 1 ? chartKind : '', ...values });
+    update({ q: '', group: '', bucket: '', filter: '', kind: kinds.size > 1 ? chartKind : '', ...values });
     document.getElementById('cases')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   function href(r, keys = {}) {
@@ -247,30 +269,35 @@ export function CaseTable({ rows: source, base, hash, run, second, renderTitle }
   const search = q.toLowerCase().trim();
   const pr = hasPRs && /^#\d+$/.test(search) ? Number(search.slice(1)) : null;
   const visible = rows.filter((r) => (!filter || role(r) === filter) && (!group || group === r.group)
+    && (!bucket || groupValues(r, view.by).includes(bucket))
     && (!split || (r.split ?? r.a?.split ?? r.b?.split) === split) && (!kind || r.kind === kind)
-    && (pr === null ? [r.id, r.no, r.title, r.source?.seq, r.source?.focus, r.pair_id, r.a?.pair_id, r.b?.pair_id, isCritical(r) ? '高风险' : ''].join(' ').toLowerCase().includes(search)
+    && (pr === null ? [r.id, r.no, r.title, r.source?.seq, r.source?.focus, r.pair_id, r.a?.pair_id, r.b?.pair_id,
+      ...Object.values(r.tags ?? {}).flat(), isCritical(r) ? '高风险' : ''].join(' ').toLowerCase().includes(search)
       : Array.isArray(r.source?.prs) && r.source.prs.includes(pr)));
-  const states = [...new Set(rows.map(role))];
-  const options = (field, title) => [{ value: '', label: title }, ...[...new Set(rows.map((r) => r[field]))]
-    .filter(Boolean).map((v) => ({ value: v, label: label(v) }))];
+  const states = [...new Set([...rows.map(role), filter].filter(Boolean))];
+  const options = (field, title) => [{ value: '', label: title }, ...[...new Set(view.cases.map((r) => r[field]))]
+    .filter(Boolean).map((v) => ({ value: v, label: field === 'group' ? v : label(v) }))];
   return <>
     {renderTitle?.(visible)}
-    {run && <Visuals rows={rows} run={run} second={second} kinds={kinds} kind={chartKind}
-      setKind={(v) => update({ graph: v, kind: v, group: '', filter: '', q: '' })} open={(v) => subset({ group: v })}
+    {!run && (view.by || view.ids) && <Card className="gap-0 px-5 py-3"><TagFilters view={view}/></Card>}
+    {run && rows.length > 0 && <Visuals rows={rows} run={run} second={second} kinds={kinds} kind={chartKind} view={view}
+      setKind={(v) => update({ graph: v, kind: v, group: '', bucket: '', filter: '', q: '' })} open={(v) => subset(view.by ? { bucket: v } : { group: v })}
       changeFilter={(v) => subset({ filter: v })} href={href}/>}
     <Card id="cases" className="scroll-mt-20 gap-0 pb-0">
       <div className="toolbar"><h2>题目明细 <span className="meta">{visible.length} / {rows.length}</span></h2>
         <div className="right">
+          {bucket && <Button small onClick={() => update({ bucket: '' })} title={bucket}>
+            <span className="max-w-32 truncate">{bucket}</span><X size={12}/></Button>}
           {run ? <Choice name="按结果筛选" value={filter} onChange={(v) => update({ filter: v })}
             options={[{ value: '', label: '全部结果' }, ...states.map((v) => ({ value: v, label: second ? changeLabels[v] : label(v) }))]}/>
             : <Choice name="按分组筛选" value={split} onChange={(v) => update({ split: v })} options={options('split', '全部分组')}/>}
           {kinds.size > 1 && <Choice name="按题型筛选" value={kind} onChange={(v) => update({ kind: v, graph: v })} options={options('kind', '全部题型')}/>}
-          <Choice name="按分类筛选" value={group} onChange={(v) => update({ group: v })} options={options('group', '全部分类')}/>
+          {(!view.by || group) && <Choice name="按分类筛选" value={group} onChange={(v) => update({ group: v })} options={options('group', '全部分类')}/>}
           <SearchBox placeholder={hasPRs ? '搜索题名、编号或 #PR' : hasPairs ? '搜索题名、编号或配对 ID' : '搜索题名或编号'} value={q} onChange={(v) => update({ q: v })}/>
-          {(filter || group || q || split || kind) && <Button tone="link" onClick={() => update({ filter: '', group: '', split: '', kind: '', graph: '', q: '' })}>清除</Button>}
+          {(filter || group || q || split || kind || bucket) && <Button tone="link" onClick={() => update({ filter: '', group: '', bucket: '', split: '', kind: '', graph: '', q: '' })}>清除</Button>}
         </div>
       </div>
-      <DataTable name="题目明细" rows={visible} columns={columnsFor(run, second, href)} href={href} empty="没有符合筛选的题目"/>
+      <DataTable name="题目明细" rows={visible} columns={columnsFor(run, second, href, view)} href={href} empty="没有符合筛选的题目"/>
     </Card>
   </>;
 }
